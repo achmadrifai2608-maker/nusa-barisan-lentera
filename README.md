@@ -21,8 +21,14 @@ sound is invented for this game.
   hit), hills extend bow range, villages heal, forts soak damage, the
   river blocks and the bridge is a chokepoint.
 - **Forecast before you commit** — every strike previews damage, hit
-  chance, cover, lethality and the counter-attack (including a braced
-  spear counter that strikes first).
+  chance, cover, lethality, the target's HP bar before/after and the
+  counter-attack (including a braced spear counter that strikes first).
+  Hovering a move tile shows its path cost, who can strike it, and who
+  you could strike from there; hovering a blast shows every unit caught
+  in it, friendly fire included.
+- **Danger zone** — press **D** (or the ◎ Danger order) to hatch every
+  tile the Shadow Host can strike next turn, then park outside it or in
+  forest cover inside it.
 - **Abilities that combine** — Shield Wall, Brace, Volley, Fireball,
   Mend and Dash, paid with mana that trickles back each round.
 - **An enemy that thinks** — the Shadow Host scores every reachable
@@ -37,7 +43,7 @@ http://localhost:8080). No network, no build step, no assets.
 
 - **Click** — select a guard, move, attack (hover previews the forecast)
 - **Tab** — next unit · **Space** — end turn · **Esc** — cancel
-- **A** attack · **F** ability · **W** wait · **Arrows + Enter** cursor
+- **A** attack · **F** ability · **W** wait · **D** danger zone · **Arrows + Enter** cursor
 - **M** mute · **R** restart chapter
 
 ## Hand in

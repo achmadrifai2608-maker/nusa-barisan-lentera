@@ -4,7 +4,8 @@
 // across three maps that end (rice terraces, teak ambush, the fortress of
 // the last light). Grid movement with terrain costs and zone-of-control,
 // weapon ranges extended by hills, cover that turns blows, a battle
-// forecast before every strike, counter-attacks, class abilities (shield
+// forecast (with HP before/after and blast previews) before every strike,
+// a toggleable enemy danger-zone overlay, counter-attacks, class abilities (shield
 // wall, brace, volley, fireball, mend, dash), an AI that focuses wounded
 // guards and hides in cover, synthesised sound, keyboard + mouse.
 // The game lives in game/ as plain static files split by job

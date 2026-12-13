@@ -21,6 +21,9 @@ NUSA.UI = {
       state.phase === 'enemy' ? 'SHADOW TURN' : 'BATTLE OVER';
     phase.className = 'pill ' + (state.phase === 'player' ? 'player' : 'enemy');
     this.el('endTurnBtn').disabled = state.phase !== 'player' || state.busy;
+    this.el('objective').innerHTML = foes > 0
+      ? '🎯 <b>Rout the Shadow Host</b> · ' + foes + ' left'
+      : '🎯 Objective complete — <b>map cleared!</b>';
     this.turnOrder(state);
     this.unitCard(state);
     this.actions(state);
@@ -34,7 +37,9 @@ NUSA.UI = {
       const classes = ['chip', u.side === 'ally' ? 'ally' : 'foe',
         u.acted ? 'done' : '', state.selected === u ? 'active' : ''].join(' ');
       return '<div class="' + classes + '" title="' + u.name + ' — ' + cls.title +
-        '">' + cls.glyph + '<small>' + u.name + '</small></div>';
+        ' · HP ' + u.hp + '/' + u.maxHp + ' · SPD ' + u.spd + '">' + cls.glyph +
+        '<small>' + u.name + '</small><div class="hpbar"><i style="width:' +
+        Math.round(100 * u.hp / u.maxHp) + '%"></i></div></div>';
     }).join('');
   },
 
@@ -49,9 +54,22 @@ NUSA.UI = {
     const cls = NUSA.CLASSES[u.cls];
     const terr = NUSA.terrainAt(state, u.x, u.y);
     const [lo, hi] = NUSA.rangeFrom(state, u, u.x, u.y);
+    const terrFx = [];
+    if (terr.cover) terrFx.push('cover −' + terr.cover + '%');
+    if (terr.defense) terrFx.push('+' + terr.defense + ' DEF');
+    if (terr.rangeBonus && cls.range[1] > 1) terrFx.push('+1 range');
+    if (terr.heal) terrFx.push('heal ' + terr.heal + '/round');
+    if (terr.moveCost > 1 && terr.moveCost < 99) terrFx.push('enter cost ' + terr.moveCost);
+    const status = [];
+    if (u.guarding) status.push('🛡 Shield Wall up');
+    if (u.braced) status.push('⚔ braced — counter first');
+    if (u.shieldedBy) status.push('🛡 shielded — half damage');
+    if (state.movedThisTurn && state.movedThisTurn.has(u.id)) status.push('moved');
+    if (u.acted) status.push('✓ acted');
     body.innerHTML =
       '<div class="name">' + cls.glyph + ' ' + u.name + '</div>' +
-      '<div class="cls">' + cls.title.toUpperCase() + ' · ' + terr.name.toUpperCase() + '</div>' +
+      '<div class="cls">' + cls.title.toUpperCase() + ' · ' + terr.name.toUpperCase() +
+      ' · SPD ' + u.spd + '</div>' +
       '<div class="bar"><i style="width:' + (100 * u.hp / u.maxHp) + '%"></i></div>' +
       '<div style="font-size:11px;color:#b9c2d8">HP ' + u.hp + ' / ' + u.maxHp +
       ' &nbsp;·&nbsp; MP ' + u.mp + ' / ' + u.maxMp + '</div>' +
@@ -61,6 +79,10 @@ NUSA.UI = {
       '<div class="stat"><b>' + u.def + '</b><span>DEFENSE</span></div>' +
       '<div class="stat"><b>' + u.move + '</b><span>MOVE</span></div>' +
       '<div class="stat"><b>' + lo + '–' + hi + '</b><span>RANGE</span></div></div>' +
+      (terrFx.length || status.length
+        ? '<div class="terr">' +
+          [terrFx.join(' · '), status.join(' · ')].filter(Boolean).join(' — ') +
+          '</div>' : '') +
       '<div id="abilityText"><b>' + cls.ability.name + '</b> (' + cls.ability.cost +
       ' MP) — ' + cls.ability.text.split(': ').slice(1).join(': ') + '</div>';
   },
@@ -69,21 +91,26 @@ NUSA.UI = {
     const box = this.el('actions');
     const u = state.selected;
     const G = NUSA.Game;
-    const btn = (label, fn, enabled, title) =>
+    const btn = (label, fn, enabled, title, active) =>
       '<button data-act="' + fn + '"' + (enabled ? '' : ' disabled') +
+      (active ? ' class="active"' : '') +
       ' title="' + (title || '') + '">' + label + '</button>';
+    const danger = btn('◎ Danger', 'danger', true,
+      'Toggle the Shadow Host danger zone — every tile a foe can strike next turn (D)',
+      !!state.showDanger);
     if (!u || state.phase !== 'player') {
       box.innerHTML = btn('⚔ Attack', 'attack', false) + btn('✦ Ability', 'ability', false) +
-        btn('🛡 Wait', 'wait', false);
-      return;
+        btn('🛡 Wait', 'wait', false) + danger;
+    } else {
+      const cls = NUSA.CLASSES[u.cls];
+      box.innerHTML =
+        btn('⚔ Attack', 'attack', !u.acted, 'Strike a foe in range (A)') +
+        btn('✦ ' + cls.ability.name, 'ability', !u.acted && u.mp >= cls.ability.cost,
+          cls.ability.text) +
+        btn('🛡 Wait', 'wait', !u.acted, 'End this unit\u2019s turn (W)') +
+        btn('↩ Undo move', 'undo', !!state.undoPoint && !u.acted, 'Take back the move') +
+        danger;
     }
-    const cls = NUSA.CLASSES[u.cls];
-    box.innerHTML =
-      btn('⚔ Attack', 'attack', !u.acted, 'Strike a foe in range (A)') +
-      btn('✦ ' + cls.ability.name, 'ability', !u.acted && u.mp >= cls.ability.cost,
-        cls.ability.text) +
-      btn('🛡 Wait', 'wait', !u.acted, 'End this unit\u2019s turn (W)') +
-      btn('↩ Undo move', 'undo', !!state.undoPoint && !u.acted, 'Take back the move');
     box.querySelectorAll('button').forEach(b =>
       b.addEventListener('click', () => G.order(b.dataset.act)));
   },
@@ -93,10 +120,15 @@ NUSA.UI = {
   forecastAttack(state, attacker, defender) {
     const fc = NUSA.forecast(state, attacker, defender, state.pendingOpts || {});
     const terr = NUSA.terrainAt(state, defender.x, defender.y);
+    const after = Math.max(0, defender.hp - fc.dmg);
     let html = '<span class="big">' + attacker.name + ' → ' + defender.name + '</span><br>' +
       'Damage <b>' + fc.dmg + '</b> · Hit <b>' + fc.hit + '%</b>' +
       (terr.cover ? ' <span class="bad">(' + terr.name + ' cover −' + terr.cover + '%)</span>' : '') +
-      (fc.lethal ? ' · <span class="good">LETHAL</span>' : '') + '<br>';
+      (fc.lethal ? ' · <span class="good">☠ LETHAL</span>' : '') +
+      '<div class="frow"><span>' + defender.name + '</span><div class="fbar">' +
+      '<i class="rem" style="width:' + (100 * after / defender.maxHp) + '%"></i>' +
+      '<i class="lost" style="width:' + (100 * (defender.hp - after) / defender.maxHp) +
+      '%"></i></div><b>' + defender.hp + ' → ' + after + ' HP</b></div>';
     if (fc.counter) {
       html += 'Counter: <span class="bad">' + fc.counter.dmg + ' dmg · ' +
         fc.counter.hit + '%</span>' +

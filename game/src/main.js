@@ -64,6 +64,7 @@ NUSA.Game = {
       phase: 'player', selected: null, reach: null, threat: null,
       aimTiles: null, aimKind: null, hover: null, hoverUnit: null, cursor: null,
       pathPreview: null, pendingOpts: null, undoPoint: null,
+      showDanger: false, dangerTiles: null,
       effects: [], floaters: [], time: 0, busy: false, rng: this.rng,
       movedThisTurn: new Set(),
     };
@@ -100,7 +101,18 @@ NUSA.Game = {
       st.threat = NUSA.threatTiles(st, unit);
       if (st.movedThisTurn.has(unit.id)) st.threat = null;
     } else { st.reach = null; st.threat = null; }
+    if (st.showDanger) this.computeDanger();
     NUSA.UI.refresh(st);
+  },
+
+  // Union of every living foe's strike zone — the purple danger overlay.
+  computeDanger() {
+    const st = this.state;
+    const out = new Set();
+    for (const foe of st.units)
+      if (foe.hp > 0 && foe.side === 'foe')
+        for (const k of NUSA.threatTiles(st, foe)) out.add(k);
+    st.dangerTiles = out;
   },
 
   selectNextUnit() {
@@ -113,6 +125,15 @@ NUSA.Game = {
 
   order(act) {
     const st = this.state, u = st.selected;
+    if (act === 'danger') {
+      st.showDanger = !st.showDanger;
+      if (st.showDanger) this.computeDanger();
+      NUSA.UI.refresh(st);
+      NUSA.UI.forecast(st.showDanger
+        ? '<b>Danger zone on</b> — purple hatch is every tile the Shadow Host can strike next turn. Park guards outside it, or in forest cover inside it.'
+        : 'Danger zone off. Press <b>D</b> to see where the Shadow Host can strike.');
+      return;
+    }
     if (!u || st.busy || st.phase !== 'player') return;
     if (act === 'wait') { this.finishUnit(u, u.name + ' holds position.'); return; }
     if (act === 'undo' && st.undoPoint) {
@@ -257,7 +278,7 @@ NUSA.Game = {
         this.burst(to, '#ffb84d');
         this.floater(to.x, to.y, '-' + roll.dmg, '#ffd98a', roll.dmg >= 12);
         NUSA.Audio.hit();
-        NUSA.UI.log('⚔ <b>' + attacker.name + '</b> hits <b>' + to.name + '</b> for ' +
+        NUSA.UI.log('⚔ <b>' + from.name + '</b> hits <b>' + to.name + '</b> for ' +
           roll.dmg + (to.hp <= 0 ? ' — <b>slain!</b>' : ' (' + to.hp + ' HP left)'),
           to.hp <= 0 ? 'kill' : 'hit');
         if (to.hp <= 0) { NUSA.Audio.death(); this.burst(to, '#c65a3a'); }
@@ -375,6 +396,7 @@ NUSA.Game.endPlayerTurn = async function () {
       await this.strike(foe, action.target, action.opts || {});
     }
     foe.acted = true;
+    if (st.showDanger) this.computeDanger();
     NUSA.UI.refresh(st);
     if (this.checkBattleEnd()) return;
     await this.wait(240);
@@ -447,6 +469,7 @@ NUSA.Game.bindInput = function () {
     else if (e.key === 'a' || e.key === 'A') this.order('attack');
     else if (e.key === 'f' || e.key === 'F') this.order('ability');
     else if (e.key === 'w' || e.key === 'W') this.order('wait');
+    else if (e.key === 'd' || e.key === 'D') this.order('danger');
     else if (e.key === 'm' || e.key === 'M')
       document.getElementById('soundBtn').click();
     else if (e.key.startsWith('Arrow')) {
@@ -479,23 +502,77 @@ NUSA.Game.updateHoverForecast = function (t) {
   const st = this.state, u = st.selected;
   st.pathPreview = null;
   if (!u || st.phase !== 'player' || st.busy) return;
+  // Ability aiming: preview exactly who the blast/mend would touch.
+  if (st.aimKind && st.aimKind !== 'attack' && st.aimTiles) {
+    const ab = NUSA.CLASSES[u.cls].ability;
+    if (!st.aimTiles.has(NUSA.key(t.x, t.y))) {
+      NUSA.UI.forecast('<b>' + ab.name + '</b> — that tile is out of range. ' +
+        'Orange tiles are valid targets, Esc cancels.');
+      return;
+    }
+    if (st.aimKind === 'volley' || st.aimKind === 'fireball') {
+      const dmg = st.aimKind === 'volley' ? 7 : 11;
+      const shape = st.aimKind === 'volley'
+        ? st.units.filter(v => v.hp > 0 && Math.abs(v.x - t.x) <= 1 && Math.abs(v.y - t.y) <= 1)
+        : st.units.filter(v => v.hp > 0 && Math.abs(v.x - t.x) + Math.abs(v.y - t.y) <= 1);
+      const foesHit = shape.filter(v => v.side === 'foe');
+      const alliesHit = shape.filter(v => v.side === 'ally');
+      const names = (list) => list.map(v =>
+        '<b>' + v.name + '</b> ' + v.hp + '→' + Math.max(0, v.hp - dmg) +
+        (v.hp <= dmg ? ' ☠' : '')).join(', ');
+      NUSA.UI.forecast('<span class="big">' + ab.name + ' −' + dmg + '</span><br>' +
+        (foesHit.length ? 'Hits ' + names(foesHit) + '.'
+                        : 'No foe in the blast — wasted lantern oil.') +
+        (alliesHit.length
+          ? '<br><span class="bad">⚠ Friendly fire: ' + names(alliesHit) + '!</span>' : '') +
+        '<br><span style="color:#93a3c0">Click to unleash, Esc to cancel.</span>');
+      return;
+    }
+    if (st.aimKind === 'mend') {
+      const target = NUSA.unitAt(st, t.x, t.y);
+      if (target) NUSA.UI.forecast('<span class="big">Mend ' + target.name + '</span><br>' +
+        'Restores <b>' + Math.min(14, target.maxHp - target.hp) + ' HP</b> (' +
+        target.hp + ' → ' + Math.min(target.maxHp, target.hp + 14) + '). Click to sing.');
+      return;
+    }
+    if (st.aimKind === 'dash') {
+      NUSA.UI.forecast('<b>Dash</b> — ' + u.name + ' slips to the orange tile and vanishes from reach.');
+      return;
+    }
+  }
   const hovered = NUSA.unitAt(st, t.x, t.y);
-  if (hovered && hovered.side === 'foe' &&
-      NUSA.canHitFrom(st, u, u.x, u.y, hovered)) {
-    NUSA.UI.forecastAttack(st, u, hovered);
+  if (hovered && hovered.side === 'foe') {
+    if (NUSA.canHitFrom(st, u, u.x, u.y, hovered)) {
+      NUSA.UI.forecastAttack(st, u, hovered);
+    } else {
+      const [lo, hi] = NUSA.rangeFrom(st, u, u.x, u.y);
+      const d = NUSA.dist(u, hovered);
+      NUSA.UI.forecast('<span class="big">' + hovered.name + '</span> · ' +
+        NUSA.CLASSES[hovered.cls].title + ' · HP ' + hovered.hp + '/' + hovered.maxHp +
+        '<br><span class="bad">Out of ' + u.name + '\u2019s range</span> (' + d +
+        ' tiles away, strikes at ' + lo + '–' + hi + '). ' +
+        'Move onto a blue tile inside the red hatch, then strike.');
+    }
     return;
   }
   if (st.reach && st.reach.has(NUSA.key(t.x, t.y)) &&
       !(t.x === u.x && t.y === u.y)) {
     st.pathPreview = NUSA.pathTo(st.reach, u, t.x, t.y);
     const terr = NUSA.terrainAt(st, t.x, t.y);
+    const cost = st.reach.get(NUSA.key(t.x, t.y)).cost;
     const threats = st.units.filter(f => f.hp > 0 && f.side === 'foe' &&
       NUSA.canHitFrom(st, f, f.x, f.y, { x: t.x, y: t.y })).length;
-    NUSA.UI.forecast('Move <b>' + u.name + '</b> to <b>' + terr.name + '</b>' +
-      (terr.cover ? ' (cover −' + terr.cover + '% to be hit)' : '') +
-      (terr.defense ? ' (+' + terr.defense + ' defense)' : '') +
-      (terr.rangeBonus ? ' (+1 range)' : '') +
-      (terr.heal ? ' (heals ' + terr.heal + ' HP/round)' : '') + '.<br>' +
+    const ghost = { ...u, x: t.x, y: t.y };
+    const canStrike = st.units.filter(f => f.hp > 0 && f.side === 'foe' &&
+      NUSA.canHitFrom(st, ghost, t.x, t.y, f)).length;
+    NUSA.UI.forecast('Move <b>' + u.name + '</b> to <b>' + terr.name + '</b> · cost ' +
+      cost + '/' + u.move +
+      (terr.cover ? ' · cover −' + terr.cover + '% to be hit' : '') +
+      (terr.defense ? ' · +' + terr.defense + ' defense' : '') +
+      (terr.rangeBonus && NUSA.CLASSES[u.cls].range[1] > 1 ? ' · +1 range' : '') +
+      (terr.heal ? ' · heals ' + terr.heal + ' HP/round' : '') + '.<br>' +
+      (canStrike ? '<span class="good">From there ' + u.name + ' can strike ' +
+        canStrike + ' foe(s).</span> ' : '') +
       (threats ? '<span class="bad">' + threats + ' foe(s) can strike this tile.</span>'
                : '<span class="good">No foe can strike this tile.</span>'));
   }
@@ -576,7 +653,9 @@ NUSA.Game.stagePlayShot = function () {
   };
   place('Bima', 5, 4); place('Sari', 5, 5); place('Laras', 1, 6);
   place('Agni', 3, 5); place('Tirta', 2, 4); place('Kala', 6, 3);
-  place('Ash-1', 8, 3, 15); place('Ash-3', 7, 4, 24); place('Ash-5', 8, 5, 12);
+  // Ash-3 stands 4 tiles from Laras's hill — inside her extended 2–4
+  // range, so the forecast on screen is a shot she can really take.
+  place('Ash-1', 8, 3, 15); place('Ash-3', 4, 5, 24); place('Ash-5', 8, 5, 12);
   st.round = 3;
   st.units.find(u => u.name === 'Kala').acted = true;
   NUSA.UI.log('☀ Round 3 — your turn, commander.');
@@ -584,8 +663,8 @@ NUSA.Game.stagePlayShot = function () {
   NUSA.UI.log('🏹 <b>Laras</b> holds the hill — +1 range over the river.');
   const laras = st.units.find(u => u.name === 'Laras');
   this.select(laras);
-  st.hover = { x: 7, y: 4 };
-  st.cursor = { x: 7, y: 4 };
+  st.hover = { x: 4, y: 5 };
+  st.cursor = { x: 4, y: 5 };
   NUSA.UI.forecastAttack(st, laras, st.units.find(u => u.name === 'Ash-3'));
   NUSA.UI.refresh(st);
 };
@@ -601,7 +680,9 @@ NUSA.Game.stageAbilityShot = function () {
     return u;
   };
   place('Bima', 5, 3); place('Sari', 6, 3); place('Laras', 3, 4);
-  place('Agni', 4, 5); place('Tirta', 4, 6); place('Kala', 7, 4);
+  // Agni at (4,4) puts the fort gate (5,2) inside Fireball range 1–3;
+  // the blast preview then shows Umbra, a brute — and Bima in the fire.
+  place('Agni', 4, 4); place('Tirta', 4, 6); place('Kala', 7, 4);
   place('Umbra', 5, 1, 38);
   s2.round = 4;
   NUSA.UI.log('🌑 <b>Umbra</b> unleashes Umbral Wave on 2 guards!', 'kill');
@@ -611,6 +692,7 @@ NUSA.Game.stageAbilityShot = function () {
   this.beginAbility(agni);
   s2.cursor = { x: 5, y: 2 };
   s2.hover = { x: 5, y: 2 };
+  this.updateHoverForecast({ x: 5, y: 2 });
   NUSA.UI.refresh(s2);
 };
 

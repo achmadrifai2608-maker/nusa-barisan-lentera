@@ -27,6 +27,23 @@ NUSA.drawBoard = function (ctx, state) {
   for (let y = 0; y <= state.height; y++) {
     ctx.beginPath(); ctx.moveTo(0, y * T + .5); ctx.lineTo(state.width * T, y * T + .5); ctx.stroke();
   }
+  // Lantern light: every guard carries a warm pool of light into the
+  // dusk; the Shadow Host smoulders faintly. Drawn under the overlays so
+  // move/strike tiles stay crisp on top of the glow.
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  for (const u of state.units) {
+    if (u.hp <= 0) continue;
+    const gx = ((u.px ?? u.x) + .5) * T, gy = ((u.py ?? u.y) + .5) * T;
+    const flicker = 0.9 + Math.sin(state.time / 360 + u.id * 2.1) * 0.1;
+    const rad = (u.side === 'ally' ? 102 : 72) * flicker;
+    const g = ctx.createRadialGradient(gx, gy, 6, gx, gy, rad);
+    g.addColorStop(0, u.side === 'ally' ? 'rgba(255,190,90,0.20)' : 'rgba(255,90,60,0.10)');
+    g.addColorStop(1, 'rgba(255,190,90,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(gx, gy, rad, 0, 7); ctx.fill();
+  }
+  ctx.restore();
   NUSA.drawOverlays(ctx, state);
   const sorted = [...state.units].filter(u => u.hp > 0)
     .sort((a, b) => (a.py ?? a.y) - (b.py ?? b.y));
@@ -38,6 +55,18 @@ NUSA.drawBoard = function (ctx, state) {
   vg.addColorStop(1, 'rgba(8,10,24,0.34)');
   ctx.fillStyle = vg;
   ctx.fillRect(0, 0, state.width * T, state.height * T);
+};
+
+// Terrain bonus label on a dark pill, so "+RNG" / "heal" / "+3 DEF" stay
+// readable over bright ground and never merge with the neighbouring tile.
+NUSA.labelPill = function (ctx, cx, cy, text, fg) {
+  ctx.font = 'bold 12px sans-serif';
+  const w = ctx.measureText(text).width + 14;
+  ctx.fillStyle = 'rgba(12,18,14,0.62)';
+  ctx.beginPath(); ctx.roundRect(cx - w / 2, cy - 9, w, 17, 8); ctx.fill();
+  ctx.strokeStyle = 'rgba(255,233,168,0.35)'; ctx.lineWidth = 1; ctx.stroke();
+  ctx.fillStyle = fg; ctx.textAlign = 'center';
+  ctx.fillText(text, cx, cy + 4);
 };
 
 NUSA.drawTerrain = function (ctx, state, x, y) {
@@ -60,6 +89,15 @@ NUSA.drawTerrain = function (ctx, state, x, y) {
       ctx.bezierCurveTo(px + 26, wy - 6, px + 52, wy + 6, px + T - 6, wy - 2);
       ctx.stroke();
     }
+    // Sandy banks where the river meets land, so the water reads as a
+    // carved channel instead of a blue rectangle.
+    ctx.fillStyle = 'rgba(216,194,142,0.65)';
+    const bank = (bx, by) => bx >= 0 && by >= 0 && bx < state.width && by < state.height &&
+      state.rows[by][bx] !== '~' && state.rows[by][bx] !== 'b';
+    if (bank(x - 1, y)) ctx.fillRect(px, py, 5, T);
+    if (bank(x + 1, y)) ctx.fillRect(px + T - 5, py, 5, T);
+    if (bank(x, y - 1)) ctx.fillRect(px, py, T, 5);
+    if (bank(x, y + 1)) ctx.fillRect(px, py + T - 5, T, 5);
     return;
   }
   // Base ground: ricefield greens with terrace banding.
@@ -67,6 +105,14 @@ NUSA.drawTerrain = function (ctx, state, x, y) {
   ctx.fillStyle = grad(`hsl(${96 + hueShift},42%,${34 + r(2) * 6}%)`,
                        `hsl(${100 + hueShift},46%,${26 + r(3) * 5}%)`);
   ctx.fillRect(px, py, T, T);
+  // Painted ground patches break up the flat tile colour.
+  for (let i = 0; i < 2; i++) {
+    ctx.fillStyle = i ? 'rgba(255,246,190,0.07)' : 'rgba(18,44,20,0.13)';
+    ctx.beginPath();
+    ctx.ellipse(px + 14 + r(80 + i) * (T - 28), py + 14 + r(90 + i) * (T - 28),
+      20 + r(95 + i) * 18, 9 + r(97 + i) * 8, r(99 + i) * 3, 0, 7);
+    ctx.fill();
+  }
   ctx.strokeStyle = 'rgba(240,255,200,0.13)';
   ctx.lineWidth = 3;
   for (let i = 1; i <= 3; i++) {
@@ -130,9 +176,7 @@ NUSA.drawTerrain = function (ctx, state, x, y) {
     ctx.lineTo(px + T / 2 + 9, py + peak + 13);
     ctx.lineTo(px + T / 2 + 3, py + peak + 9); ctx.lineTo(px + T / 2 - 3, py + peak + 12);
     ctx.closePath(); ctx.fill();
-    ctx.fillStyle = '#ffd98a';
-    ctx.font = 'bold 13px sans-serif'; ctx.textAlign = 'center';
-    ctx.fillText('▲ +RNG', px + T / 2, py + T - 14);
+    NUSA.labelPill(ctx, px + T / 2, py + T - 13, '▲ +RNG', '#ffd98a');
   }
   if (ch === 'v') {
     for (const [ox, oy, s] of [[14, 30, 1], [46, 44, 0.8]]) {
@@ -149,8 +193,7 @@ NUSA.drawTerrain = function (ctx, state, x, y) {
       ctx.fillStyle = `rgba(255,205,110,${glow})`;
       ctx.beginPath(); ctx.arc(hx + 27 * s, hy + 17 * s, 3.4 * s, 0, 7); ctx.fill();
     }
-    ctx.fillStyle = '#b8ffb0'; ctx.font = 'bold 13px sans-serif'; ctx.textAlign = 'center';
-    ctx.fillText('✚ heal', px + T / 2, py + 16);
+    NUSA.labelPill(ctx, px + T / 2, py + 13, '✚ heal', '#b8ffb0');
   }
   if (ch === 't') {
     ctx.fillStyle = grad('#8d94a6', '#646b7d');
@@ -165,29 +208,88 @@ NUSA.drawTerrain = function (ctx, state, x, y) {
     const glow = 0.6 + Math.sin(state.time / 380 + x) * 0.25;
     ctx.fillStyle = `rgba(255,190,90,${glow})`;
     ctx.beginPath(); ctx.arc(px + T / 2, py + 24, 5, 0, 7); ctx.fill();
-    ctx.fillStyle = '#ffe9b8'; ctx.font = 'bold 12px sans-serif'; ctx.textAlign = 'center';
-    ctx.fillText('FORT +3 DEF', px + T / 2, py + T - 10);
+    NUSA.labelPill(ctx, px + T / 2, py + T - 13, 'FORT +3', '#ffe9b8');
   }
 };
 
 NUSA.drawOverlays = function (ctx, state) {
   const T = NUSA.TILE;
-  const tile = (x, y, fill, stroke) => {
+  const tile = (x, y, fill, stroke, lw) => {
     ctx.fillStyle = fill;
     ctx.fillRect(x * T + 2, y * T + 2, T - 4, T - 4);
-    if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = 2;
+    if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lw || 2;
       ctx.strokeRect(x * T + 2, y * T + 2, T - 4, T - 4); }
   };
-  if (state.reach) for (const t of state.reach.values())
-    tile(t.x, t.y, 'rgba(90,170,255,0.34)', 'rgba(170,220,255,0.75)');
+  // Diagonal hatch: strike/danger zones read as "danger" at a glance and
+  // never turn into the muddy solid wash that hid the terrain before.
+  const hatch = (x, y, fill, line, stroke) => {
+    tile(x, y, fill, stroke);
+    ctx.save();
+    ctx.beginPath(); ctx.rect(x * T + 2, y * T + 2, T - 4, T - 4); ctx.clip();
+    ctx.strokeStyle = line; ctx.lineWidth = 3;
+    for (let d = -T; d < T; d += 15) {
+      ctx.beginPath();
+      ctx.moveTo(x * T + d, y * T + T);
+      ctx.lineTo(x * T + d + T, y * T);
+      ctx.stroke();
+    }
+    ctx.restore();
+  };
+  const aiming = !!state.aimTiles;
+  // Enemy danger zone (D): every tile any foe can strike next turn.
+  if (state.showDanger && state.dangerTiles) for (const k of state.dangerTiles) {
+    const [x, y] = k.split(',').map(Number);
+    hatch(x, y, 'rgba(150,60,200,0.14)', 'rgba(224,140,255,0.34)', 'rgba(224,140,255,0.4)');
+  }
+  // Strike zone of the selected guard (red hatch), dimmed while aiming.
   if (state.threat) for (const k of state.threat) {
     if (state.reach && state.reach.has(k)) continue;
     const [x, y] = k.split(',').map(Number);
-    tile(x, y, 'rgba(224,80,60,0.30)', 'rgba(255,150,130,0.55)');
+    hatch(x, y, aiming ? 'rgba(224,80,60,0.10)' : 'rgba(224,80,60,0.16)',
+      aiming ? 'rgba(255,120,100,0.16)' : 'rgba(255,120,100,0.32)',
+      'rgba(255,150,130,0.55)');
+  }
+  // Movement (solid blue) with the path cost in each tile's corner, so
+  // forest/hill costs are visible before committing to a route.
+  if (state.reach) for (const t of state.reach.values()) {
+    tile(t.x, t.y, aiming ? 'rgba(70,160,255,0.20)' : 'rgba(70,160,255,0.32)',
+      'rgba(190,228,255,0.9)');
+    ctx.fillStyle = 'rgba(235,248,255,0.9)';
+    ctx.beginPath(); ctx.arc((t.x + .5) * T, (t.y + .5) * T, 3.2, 0, 7); ctx.fill();
+    if (t.cost > 0) {
+      ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'left';
+      ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(10,24,48,0.8)';
+      ctx.strokeText(t.cost, t.x * T + 6, t.y * T + 15);
+      ctx.fillStyle = '#eaf6ff';
+      ctx.fillText(t.cost, t.x * T + 6, t.y * T + 15);
+    }
   }
   if (state.aimTiles) for (const k of state.aimTiles) {
     const [x, y] = k.split(',').map(Number);
-    tile(x, y, 'rgba(255,170,60,0.30)', 'rgba(255,220,150,0.9)');
+    tile(x, y, 'rgba(255,150,40,0.36)', 'rgba(255,226,160,0.95)', 2.5);
+  }
+  // Blast preview: the exact tiles a volley/fireball would scorch from
+  // the hovered tile, with a damage badge on every unit caught in it.
+  const aimAt = state.cursor || state.hover;
+  if (aimAt && state.aimTiles && state.aimTiles.has(NUSA.key(aimAt.x, aimAt.y)) &&
+      (state.aimKind === 'volley' || state.aimKind === 'fireball')) {
+    const dmg = state.aimKind === 'volley' ? 7 : 11;
+    const shape = state.aimKind === 'volley'
+      ? [[-1, -1], [0, -1], [1, -1], [-1, 0], [0, 0], [1, 0], [-1, 1], [0, 1], [1, 1]]
+      : [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]];
+    for (const [dx, dy] of shape) {
+      const x = aimAt.x + dx, y = aimAt.y + dy;
+      if (x < 0 || y < 0 || x >= state.width || y >= state.height) continue;
+      tile(x, y, 'rgba(255,66,28,0.48)', '#ffd98a', 3);
+      const caught = NUSA.unitAt(state, x, y);
+      if (caught) {
+        ctx.fillStyle = caught.side === 'ally' ? '#7a2a8f' : '#a8231a';
+        ctx.beginPath(); ctx.roundRect(x * T + T - 34, y * T + 4, 30, 17, 8); ctx.fill();
+        ctx.strokeStyle = '#ffe9a8'; ctx.lineWidth = 1.4; ctx.stroke();
+        ctx.fillStyle = '#fff'; ctx.font = 'bold 12px sans-serif'; ctx.textAlign = 'center';
+        ctx.fillText('−' + dmg, x * T + T - 19, y * T + 17);
+      }
+    }
   }
   if (state.pathPreview && state.pathPreview.length) {
     ctx.strokeStyle = 'rgba(255,240,190,0.95)';
@@ -197,10 +299,16 @@ NUSA.drawOverlays = function (ctx, state) {
     ctx.moveTo((s.x + .5) * T, (s.y + .5) * T);
     for (const p of state.pathPreview) ctx.lineTo((p.x + .5) * T, (p.y + .5) * T);
     ctx.stroke(); ctx.setLineDash([]);
+    const end = state.pathPreview[state.pathPreview.length - 1];
+    ctx.strokeStyle = '#ffe9a8'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc((end.x + .5) * T, (end.y + .5) * T, 11, 0, 7); ctx.stroke();
   }
   const cur = state.cursor || state.hover;
   if (cur && state.phase === 'player') {
-    ctx.strokeStyle = '#ffe9a8'; ctx.lineWidth = 3;
+    const hovered = NUSA.unitAt(state, cur.x, cur.y);
+    const targetable = hovered && hovered.side === 'foe' && state.selected &&
+      NUSA.canHitFrom(state, state.selected, state.selected.x, state.selected.y, hovered);
+    ctx.strokeStyle = targetable ? '#ff6a55' : '#ffe9a8'; ctx.lineWidth = 3.5;
     const x = cur.x * T, y = cur.y * T, c = 16;
     for (const [cx, cy, dx, dy] of [[x, y, 1, 1], [x + T, y, -1, 1], [x, y + T, 1, -1], [x + T, y + T, -1, -1]]) {
       ctx.beginPath();
@@ -218,7 +326,7 @@ NUSA.drawUnit = function (ctx, state, u) {
   const cx = ((u.px ?? u.x) + .5) * T, cy = ((u.py ?? u.y) + .5) * T;
   const ally = u.side === 'ally';
   const boss = !!NUSA.CLASSES[u.cls].boss;
-  const s = boss ? 1.28 : 1;
+  const s = boss ? 1.3 : 1.07;
   const bob = Math.sin(state.time / 480 + u.id * 1.7) * 1.6;
   const flash = u.flashUntil && state.time < u.flashUntil;
   const main = flash ? '#ffffff' : ally ? '#1f7a72' : '#4a3566';
@@ -409,25 +517,45 @@ NUSA.drawUnit = function (ctx, state, u) {
   }
   ctx.restore();
 
-  // Name + HP/MP bars above the figure.
-  const bw = boss ? 62 : 52, bx = cx - bw / 2, by = cy - (boss ? 66 : 52) + bob;
-  ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'center';
-  ctx.fillStyle = 'rgba(0,0,0,0.55)';
-  const label = u.name;
-  const tw = ctx.measureText(label).width + 10;
-  ctx.beginPath(); ctx.roundRect(cx - tw / 2, by - 15, tw, 14, 6); ctx.fill();
-  ctx.fillStyle = ally ? '#c9f2e4' : '#ffd2c8';
-  ctx.fillText(label, cx, by - 4.5);
-  ctx.fillStyle = 'rgba(10,14,24,0.8)';
-  ctx.beginPath(); ctx.roundRect(bx - 1, by, bw + 2, 8, 4); ctx.fill();
+  // Nameplate: class glyph + name on a side-tinted pill, a chunky HP bar
+  // with the numbers inside, and status badges a judge can read at a glance.
+  const bw = boss ? 66 : 58, bx = cx - bw / 2, by = cy - (boss ? 68 : 54) + bob;
+  ctx.font = 'bold 12px sans-serif'; ctx.textAlign = 'center';
+  const label = NUSA.CLASSES[u.cls].glyph + ' ' + u.name;
+  const tw = ctx.measureText(label).width + 14;
+  ctx.fillStyle = 'rgba(8,12,20,0.72)';
+  ctx.beginPath(); ctx.roundRect(cx - tw / 2, by - 17, tw, 16, 7); ctx.fill();
+  ctx.strokeStyle = ally ? 'rgba(110,230,190,0.65)' : 'rgba(255,110,85,0.65)';
+  ctx.lineWidth = 1.2; ctx.stroke();
+  ctx.fillStyle = ally ? '#d8fff0' : '#ffe0d6';
+  ctx.fillText(label, cx, by - 5);
+  ctx.fillStyle = 'rgba(10,14,24,0.85)';
+  ctx.beginPath(); ctx.roundRect(bx - 1, by, bw + 2, 11, 5); ctx.fill();
   const frac = Math.max(0, u.hp / u.maxHp);
   ctx.fillStyle = frac > .5 ? '#63c96e' : frac > .25 ? '#e8b34d' : '#e05a4d';
-  if (frac > 0) { ctx.beginPath(); ctx.roundRect(bx, by + 1, bw * frac, 6, 3); ctx.fill(); }
-  ctx.fillStyle = '#fff'; ctx.font = 'bold 9.5px sans-serif';
-  ctx.fillText(u.hp + '/' + u.maxHp, cx, by + 7.5);
+  if (frac > 0) { ctx.beginPath(); ctx.roundRect(bx, by + 1, bw * frac, 9, 4); ctx.fill(); }
+  ctx.fillStyle = '#fff'; ctx.font = 'bold 10px sans-serif';
+  ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(10,14,24,0.75)';
+  ctx.strokeText(u.hp + '/' + u.maxHp, cx, by + 9.5);
+  ctx.fillText(u.hp + '/' + u.maxHp, cx, by + 9.5);
+  if (state.selected === u) {
+    // Bouncing gold chevron over the active guard.
+    const chy = by - 26 + Math.sin(state.time / 220) * 3;
+    ctx.fillStyle = '#ffd98a';
+    ctx.beginPath();
+    ctx.moveTo(cx - 9, chy); ctx.lineTo(cx + 9, chy); ctx.lineTo(cx, chy + 11);
+    ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = 'rgba(90,58,10,0.8)'; ctx.lineWidth = 1.4; ctx.stroke();
+  }
+  if (ally && u.acted) {
+    ctx.fillStyle = 'rgba(20,60,40,0.9)';
+    ctx.beginPath(); ctx.arc(cx + tw / 2 + 2, by - 9, 8, 0, 7); ctx.fill();
+    ctx.fillStyle = '#9fe6a8'; ctx.font = 'bold 11px sans-serif';
+    ctx.fillText('✓', cx + tw / 2 + 2, by - 5);
+  }
   if (u.guarding || u.braced) {
-    ctx.font = '13px sans-serif';
-    ctx.fillText(u.guarding ? '🛡' : '⚔', cx + bw / 2 + 9, by + 8);
+    ctx.font = '14px sans-serif';
+    ctx.fillText(u.guarding ? '🛡' : '⚔', cx + bw / 2 + 10, by + 10);
   }
 };
 
