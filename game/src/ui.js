@@ -1,18 +1,44 @@
-// Side panels and overlays: turn-order chips, the selected unit card,
-// order buttons, the battle forecast, war journal, and the title /
-// chapter / victory / defeat screens.
+// Side panels and overlays: turn-order chips, the selected unit card
+// (level, XP, both abilities), order buttons, the battle forecast, war
+// journal, and the title / mission / mode / victory (with S/A/B rank) /
+// defeat screens.
 'use strict';
 
 NUSA.UI = {
   el(id) { return document.getElementById(id); },
 
+  objectiveText(state) {
+    const map = state.map;
+    const foes = state.units.filter(u => u.hp > 0 && u.side === 'foe').length;
+    if (state.mode === 'endless')
+      return '≋ <b>Endless — survive wave ' + state.wave + '</b> · ' + foes + ' foes left';
+    if (state.objective === 'defend') {
+      const lantern = state.units.find(u => u.cls === 'lantern');
+      return '◆ <b>Defend the Great Lantern</b> · survive to round ' +
+        ((map.defendRounds || 6) + 1) + ' (now ' + state.round + ') · lantern ' +
+        (lantern ? lantern.hp + '/' + lantern.maxHp + ' HP' : 'gone');
+    }
+    if (state.objective === 'seize')
+      return '⚑ <b>Seize the fort gate</b> — stand a guard on the glowing tile';
+    if (state.objective === 'escape')
+      return '➤ <b>Escape to the boats</b> · ' + state.escapedCount + '/' +
+        map.escapeNeed + ' escaped';
+    return foes > 0
+      ? '◎ <b>Rout the Shadow Host</b> · ' + foes + ' left'
+      : '◎ Objective complete — <b>map cleared!</b>';
+  },
+
   refresh(state) {
-    const ch = NUSA.CHAPTERS[state.chapter];
-    this.el('chapterInfo').innerHTML =
-      'Chapter <b>' + (state.chapter + 1) + ' / ' + NUSA.CHAPTERS.length +
-      '</b> · <b>' + ch.name + '</b>';
+    const map = state.map;
+    this.el('chapterInfo').innerHTML = state.mode === 'campaign'
+      ? 'Mission <b>' + (state.chapter + 1) + '/' + NUSA.CHAPTERS.length +
+        '</b> · <b>' + map.name + '</b>'
+      : '<b>' + state.mode.toUpperCase() + '</b> · seed <b>' + state.seed + '</b>' +
+        (state.mode === 'endless' ? ' · wave <b>' + state.wave + '</b>' : '') +
+        ' · ' + map.weather;
     this.el('roundPill').innerHTML = 'Round <b>' + state.round + '</b>';
-    const allies = state.units.filter(u => u.hp > 0 && u.side === 'ally').length;
+    const allies = state.units.filter(u => u.hp > 0 && !u.escaped &&
+      u.side === 'ally' && u.cls !== 'lantern').length;
     const foes = state.units.filter(u => u.hp > 0 && u.side === 'foe').length;
     this.el('armyPill').innerHTML =
       'Lantern Guard <b>' + allies + '</b> · Shadow Host <b>' + foes + '</b>';
@@ -21,22 +47,21 @@ NUSA.UI = {
       state.phase === 'enemy' ? 'SHADOW TURN' : 'BATTLE OVER';
     phase.className = 'pill ' + (state.phase === 'player' ? 'player' : 'enemy');
     this.el('endTurnBtn').disabled = state.phase !== 'player' || state.busy;
-    this.el('objective').innerHTML = foes > 0
-      ? '🎯 <b>Rout the Shadow Host</b> · ' + foes + ' left'
-      : '🎯 Objective complete — <b>map cleared!</b>';
+    this.el('objective').innerHTML = this.objectiveText(state);
     this.turnOrder(state);
     this.unitCard(state);
     this.actions(state);
   },
 
   turnOrder(state) {
-    const order = [...state.units].filter(u => u.hp > 0)
+    const order = [...state.units].filter(u => u.hp > 0 && !u.escaped)
       .sort((a, b) => b.spd - a.spd || a.id - b.id);
     this.el('turnOrder').innerHTML = order.map(u => {
       const cls = NUSA.CLASSES[u.cls];
       const classes = ['chip', u.side === 'ally' ? 'ally' : 'foe',
         u.acted ? 'done' : '', state.selected === u ? 'active' : ''].join(' ');
       return '<div class="' + classes + '" title="' + u.name + ' — ' + cls.title +
+        (u.side === 'ally' && u.cls !== 'lantern' ? ' · Lv' + u.level : '') +
         ' · HP ' + u.hp + '/' + u.maxHp + ' · SPD ' + u.spd + '">' + cls.glyph +
         '<small>' + u.name + '</small><div class="hpbar"><i style="width:' +
         Math.round(100 * u.hp / u.maxHp) + '%"></i></div></div>';
@@ -64,18 +89,32 @@ NUSA.UI = {
     if (u.guarding) status.push('🛡 Shield Wall up');
     if (u.braced) status.push('⚔ braced — counter first');
     if (u.shieldedBy) status.push('🛡 shielded — half damage');
+    if (u.slowed) status.push('❄ slowed — half move');
+    if (u.frightened) status.push('🦁 frightened — −3 ATK');
     if (state.movedThisTurn && state.movedThisTurn.has(u.id)) status.push('moved');
-    if (u.acted) status.push('✓ acted');
+    if (u.acted && u.cls !== 'lantern') status.push('✓ acted');
+    const abilities = cls.abilities || [cls.ability];
+    const abilityHtml = abilities.map((ab, i) =>
+      '<div id="abilityText"><b>' + (cls.abilities ? (i === 0 ? '✦ ' : '✧ ') : '') +
+      ab.name + '</b> (' + ab.cost + ' MP) — ' +
+      ab.text.split(': ').slice(1).join(': ') + '</div>').join('');
     body.innerHTML =
-      '<div class="name">' + cls.glyph + ' ' + u.name + '</div>' +
+      '<div class="name">' + cls.glyph + ' ' + u.name +
+      (u.side === 'ally' && u.cls !== 'lantern'
+        ? ' <span style="color:#ffd98a;font-size:13px">Lv' + u.level + '</span>' : '') +
+      '</div>' +
       '<div class="cls">' + cls.title.toUpperCase() + ' · ' + terr.name.toUpperCase() +
       ' · SPD ' + u.spd + '</div>' +
       '<div class="bar"><i style="width:' + (100 * u.hp / u.maxHp) + '%"></i></div>' +
       '<div style="font-size:11px;color:#b9c2d8">HP ' + u.hp + ' / ' + u.maxHp +
-      ' &nbsp;·&nbsp; MP ' + u.mp + ' / ' + u.maxMp + '</div>' +
-      '<div class="bar mp"><i style="width:' + (100 * u.mp / u.maxMp) + '%"></i></div>' +
+      ' &nbsp;·&nbsp; MP ' + u.mp + ' / ' + u.maxMp +
+      (u.side === 'ally' && u.cls !== 'lantern'
+        ? ' &nbsp;·&nbsp; XP ' + u.xp + '/100' : '') + '</div>' +
+      '<div class="bar mp"><i style="width:' + (100 * u.mp / Math.max(1, u.maxMp)) + '%"></i></div>' +
+      (u.side === 'ally' && u.cls !== 'lantern'
+        ? '<div class="bar xp"><i style="width:' + u.xp + '%"></i></div>' : '') +
       '<div class="statgrid">' +
-      '<div class="stat"><b>' + u.atk + '</b><span>ATTACK</span></div>' +
+      '<div class="stat"><b>' + (u.atk - (u.frightened ? 3 : 0)) + '</b><span>ATTACK</span></div>' +
       '<div class="stat"><b>' + u.def + '</b><span>DEFENSE</span></div>' +
       '<div class="stat"><b>' + u.move + '</b><span>MOVE</span></div>' +
       '<div class="stat"><b>' + lo + '–' + hi + '</b><span>RANGE</span></div></div>' +
@@ -83,8 +122,7 @@ NUSA.UI = {
         ? '<div class="terr">' +
           [terrFx.join(' · '), status.join(' · ')].filter(Boolean).join(' — ') +
           '</div>' : '') +
-      '<div id="abilityText"><b>' + cls.ability.name + '</b> (' + cls.ability.cost +
-      ' MP) — ' + cls.ability.text.split(': ').slice(1).join(': ') + '</div>';
+      abilityHtml;
   },
 
   actions(state) {
@@ -98,15 +136,17 @@ NUSA.UI = {
     const danger = btn('◎ Danger', 'danger', true,
       'Toggle the Shadow Host danger zone — every tile a foe can strike next turn (D)',
       !!state.showDanger);
-    if (!u || state.phase !== 'player') {
-      box.innerHTML = btn('⚔ Attack', 'attack', false) + btn('✦ Ability', 'ability', false) +
-        btn('🛡 Wait', 'wait', false) + danger;
+    if (!u || state.phase !== 'player' || u.cls === 'lantern') {
+      box.innerHTML = btn('⚔ Attack', 'attack', false) + btn('✦ Ability', 'ability0', false) +
+        btn('✧ Ability 2', 'ability1', false) + btn('🛡 Wait', 'wait', false) + danger;
     } else {
-      const cls = NUSA.CLASSES[u.cls];
+      const abs = NUSA.CLASSES[u.cls].abilities;
       box.innerHTML =
         btn('⚔ Attack', 'attack', !u.acted, 'Strike a foe in range (A)') +
-        btn('✦ ' + cls.ability.name, 'ability', !u.acted && u.mp >= cls.ability.cost,
-          cls.ability.text) +
+        btn('✦ ' + abs[0].name, 'ability0', !u.acted && u.mp >= abs[0].cost,
+          abs[0].text + ' (F)') +
+        btn('✧ ' + abs[1].name, 'ability1', !u.acted && u.mp >= abs[1].cost,
+          abs[1].text + ' (G)') +
         btn('🛡 Wait', 'wait', !u.acted, 'End this unit\u2019s turn (W)') +
         btn('↩ Undo move', 'undo', !!state.undoPoint && !u.acted, 'Take back the move') +
         danger;
@@ -123,7 +163,8 @@ NUSA.UI = {
     const after = Math.max(0, defender.hp - fc.dmg);
     let html = '<span class="big">' + attacker.name + ' → ' + defender.name + '</span><br>' +
       'Damage <b>' + fc.dmg + '</b> · Hit <b>' + fc.hit + '%</b>' +
-      (terr.cover ? ' <span class="bad">(' + terr.name + ' cover −' + terr.cover + '%)</span>' : '') +
+      (terr.cover && !(state.pendingOpts && state.pendingOpts.ignoreCover)
+        ? ' <span class="bad">(' + terr.name + ' cover −' + terr.cover + '%)</span>' : '') +
       (fc.lethal ? ' · <span class="good">☠ LETHAL</span>' : '') +
       '<div class="frow"><span>' + defender.name + '</span><div class="fbar">' +
       '<i class="rem" style="width:' + (100 * after / defender.maxHp) + '%"></i>' +
@@ -167,53 +208,106 @@ NUSA.UI = {
     this.overlay(
       '<div class="kicker">A TURN-BASED TACTICS GAME</div>' +
       '<h2>NUSA — Barisan Lentera</h2>' +
-      '<p>Six lantern guards. Three maps that end. Position on hills and in teak ' +
-      'forest, preview every strike before you commit, chain volleys, fireballs ' +
-      'and shield walls — and rout the Shadow Host before the last light goes out.</p>' +
+      '<p style="margin:4px 0 8px">Eight lantern guards. Six missions that end. ' +
+      'Position on hills and in teak forest, preview every strike before you commit, ' +
+      'level up between missions — and keep the last light burning.</p>' +
+      '<div class="features"><span>⚔ 8 classes</span><span>✦ 16 abilities</span>' +
+      '<span>☾ 7 enemy kinds + boss Umbra</span><span>◆ 6 campaign missions</span>' +
+      '<span>defend · seize · escape</span><span>★ XP &amp; S-rank</span></div>' +
       '<div class="roster">' + roster + '</div>' +
-      '<p style="font-size:12.5px;color:#93a3c0">Click a unit → blue tiles move, ' +
-      'red tiles strike · Tab cycles units · Space ends the turn</p>' +
-      '<div class="row"><button class="primary" id="startBtn">▶ &nbsp;Light the Lanterns</button></div>');
-    document.getElementById('startBtn').addEventListener('click', () => NUSA.Game.startChapter(0));
+      '<div class="modes">' +
+      '<button class="primary" id="campaignBtn">▶ Campaign — 6 missions</button>' +
+      '<button id="skirmishBtn">⚔ Skirmish — seeded map</button>' +
+      '<button id="dailyBtn">▦ Daily — today\u2019s seed</button>' +
+      '<button id="endlessBtn">≋ Endless — rising waves</button></div>' +
+      '<p style="font-size:12px;color:#93a3c0;margin:8px 0 0">Click a unit → blue tiles move, ' +
+      'red tiles strike · F/G abilities · D danger zone · Tab next · Space end turn</p>');
+    const bind = (id, fn) => document.getElementById(id).addEventListener('click', fn);
+    bind('campaignBtn', () => NUSA.Game.startChapter(0, true));
+    bind('skirmishBtn', () => NUSA.Game.startMode('skirmish'));
+    bind('dailyBtn', () => NUSA.Game.startMode('daily'));
+    bind('endlessBtn', () => NUSA.Game.startMode('endless'));
   },
 
   chapterScreen(state) {
     const ch = NUSA.CHAPTERS[state.chapter];
+    const levels = NUSA.ROSTER.map((r, i) =>
+      r.name + ' Lv' + NUSA.Game.progress[i].level).join(' · ');
     this.overlay(
-      '<div class="kicker">CHAPTER ' + (state.chapter + 1) + ' OF ' + NUSA.CHAPTERS.length + '</div>' +
+      '<div class="kicker">MISSION ' + (state.chapter + 1) + ' OF ' + NUSA.CHAPTERS.length +
+      ' · ' + ch.weather.toUpperCase() + '</div>' +
       '<h2>' + ch.name + '</h2><p>' + ch.intro + '</p>' +
+      '<p style="font-size:13px;color:#ffd98a">' + this.objectiveText(state) +
+      '<br><span style="color:#93a3c0">' + levels + '</span></p>' +
+      '<div class="row"><button class="primary" id="goBtn">▶ &nbsp;To Battle</button></div>');
+    document.getElementById('goBtn').addEventListener('click', () => NUSA.Game.beginBattle());
+  },
+
+  modeScreen(state) {
+    const titles = { skirmish: '⚔ Skirmish', daily: '📅 Daily Challenge', endless: '🌊 Endless' };
+    const blurbs = {
+      skirmish: 'A seeded battlefield — river, bridge, forest and fort corners. Rout the Shadow Host.',
+      daily: 'Today\u2019s seed (' + state.seed + '): the same battlefield for every commander today. Rout the host.',
+      endless: 'Wave after wave of the Shadow Host, each tougher than the last. How many waves can the lanterns survive?',
+    };
+    this.overlay(
+      '<div class="kicker">' + state.mode.toUpperCase() + ' · SEED ' + state.seed +
+      ' · ' + state.weather.toUpperCase() + '</div>' +
+      '<h2>' + titles[state.mode] + '</h2><p>' + blurbs[state.mode] + '</p>' +
+      '<p style="font-size:13px;color:#ffd98a">' + this.objectiveText(state) + '</p>' +
       '<div class="row"><button class="primary" id="goBtn">▶ &nbsp;To Battle</button></div>');
     document.getElementById('goBtn').addEventListener('click', () => NUSA.Game.beginBattle());
   },
 
   endScreen(state, won) {
+    const r = state.rankResult || NUSA.Game.computeRank(won);
+    const rankHtml = won
+      ? '<div class="rankwrap"><div class="rankbig rank' + r.rank + '">' + r.rank + '</div>' +
+        '<div class="rankstats">Score <b>' + r.score + '</b> · ' + r.alive + '/' + r.total +
+        ' guards standing · ' + r.hpPct + '% HP left<br>Finished round <b>' + r.rounds +
+        '</b> (par ' + r.par + ') · +40 XP to every survivor</div></div>'
+      : '';
     const last = state.chapter >= NUSA.CHAPTERS.length - 1;
-    if (won && last) {
-      this.overlay(
-        '<div class="kicker">THE GREAT LANTERN BURNS AGAIN</div><h2>🏮 VICTORY</h2>' +
+    let html;
+    if (won && state.mode === 'campaign' && last) {
+      html = '<div class="kicker">THE GREAT LANTERN BURNS AGAIN</div><h2>🏮 VICTORY</h2>' +
+        rankHtml +
         '<p>Umbra\u2019s host is scattered and every village lantern in the archipelago ' +
         'answers the great light. The Barisan Lentera stands undefeated in ' +
         state.totalRounds + ' rounds of war.</p>' +
-        '<div class="row"><button class="primary" id="againBtn">↺ &nbsp;Play the Campaign Again</button></div>');
+        '<div class="row"><button class="primary" id="againBtn">↺ &nbsp;Play the Campaign Again</button>' +
+        '<button id="menuBtn2">Modes</button></div>';
+    } else if (won && state.mode === 'campaign') {
+      html = '<div class="kicker">MISSION ' + (state.chapter + 1) + ' COMPLETE</div>' +
+        '<h2>⚔ ' + state.map.name + ' — Cleared</h2>' + rankHtml +
+        '<p>Your guards mend their wounds, refill their lanterns, and march on — ' +
+        'stronger than before.</p>' +
+        '<div class="row"><button class="primary" id="nextBtn">▶ &nbsp;Next Mission</button></div>';
     } else if (won) {
-      this.overlay(
-        '<div class="kicker">CHAPTER ' + (state.chapter + 1) + ' COMPLETE</div><h2>⚔ Map Cleared</h2>' +
-        '<p>The Shadow Host breaks and flees into the dark. Your guards mend their ' +
-        'wounds, refill their lanterns, and march on.</p>' +
-        '<div class="row"><button class="primary" id="nextBtn">▶ &nbsp;Next Chapter</button></div>');
+      html = '<div class="kicker">' + state.mode.toUpperCase() + ' COMPLETE · SEED ' +
+        state.seed + '</div><h2>🏮 Victory</h2>' + rankHtml +
+        '<p>The Shadow Host breaks and flees into the dark.</p>' +
+        '<div class="row"><button class="primary" id="againBtn">↺ &nbsp;Play Again</button>' +
+        '<button id="menuBtn2">Modes</button></div>';
     } else {
-      this.overlay(
-        '<div class="kicker">THE LIGHTS GO OUT</div><h2>🌑 Defeat</h2>' +
-        '<p>The last lantern guard falls and the terraces go dark. ' +
-        'Reposition, use cover, and try the map again — tactics rewards patience.</p>' +
-        '<div class="row"><button class="primary" id="retryBtn">↺ &nbsp;Retry Chapter</button></div>');
+      const why = state.objective === 'defend' ? 'The great lantern is snuffed and the terraces go dark.'
+        : state.mode === 'endless' ? 'The lanterns held for ' + state.wave + ' wave(s) before the dark closed in.'
+        : 'The last lantern guard falls and the terraces go dark.';
+      html = '<div class="kicker">THE LIGHTS GO OUT</div><h2>🌑 Defeat</h2>' +
+        '<p>' + why + ' Reposition, use cover and the danger zone, and try again — ' +
+        'tactics rewards patience.</p>' +
+        '<div class="row"><button class="primary" id="retryBtn">↺ &nbsp;Retry</button>' +
+        '<button id="menuBtn2">Modes</button></div>';
     }
+    this.overlay(html);
     const bind = (id, fn) => {
       const b = document.getElementById(id);
       if (b) b.addEventListener('click', fn);
     };
-    bind('againBtn', () => NUSA.Game.startChapter(0));
+    bind('againBtn', () => state.mode === 'campaign'
+      ? NUSA.Game.startChapter(0, true) : NUSA.Game.startMode(state.mode));
     bind('nextBtn', () => NUSA.Game.startChapter(state.chapter + 1));
-    bind('retryBtn', () => NUSA.Game.startChapter(state.chapter));
+    bind('retryBtn', () => NUSA.Game.retryBattle());
+    bind('menuBtn2', () => document.getElementById('menuBtn').click());
   },
 };

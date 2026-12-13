@@ -110,7 +110,7 @@ NUSA.forecast = function (state, attacker, defender, opts) {
   opts = opts || {};
   const aCls = NUSA.CLASSES[attacker.cls];
   const dTerrain = NUSA.terrainAt(state, defender.x, defender.y);
-  let atk = attacker.atk + (opts.atkBonus || 0);
+  let atk = attacker.atk + (opts.atkBonus || 0) - (attacker.frightened ? 3 : 0);
   let def = defender.def + dTerrain.defense + (defender.guarding ? 4 : 0);
   if (opts.ignoreHalfDef) def = Math.ceil(def / 2);
   let dmg = Math.max(1, atk - def);
@@ -119,11 +119,11 @@ NUSA.forecast = function (state, attacker, defender, opts) {
   if (opts.hitBonus) hit += opts.hitBonus;
   hit = Math.max(5, Math.min(100, hit));
   const result = { dmg, hit, lethal: dmg >= defender.hp, counter: null };
-  const canCounter = !opts.noCounter && defender.hp > dmg &&
+  const canCounter = !opts.noCounter && defender.hp > dmg && defender.cls !== 'lantern' &&
     NUSA.canHitFrom(state, defender, defender.x, defender.y, attacker);
   if (canCounter) {
     const aTerrain = NUSA.terrainAt(state, attacker.x, attacker.y);
-    let cAtk = defender.atk + (defender.braced ? 5 : 0);
+    let cAtk = defender.atk + (defender.braced ? 5 : 0) - (defender.frightened ? 3 : 0);
     let cDef = attacker.def + aTerrain.defense + (attacker.guarding ? 4 : 0);
     let cDmg = Math.max(1, cAtk - cDef);
     if (attacker.shieldedBy) cDmg = Math.max(1, Math.ceil(cDmg / 2));

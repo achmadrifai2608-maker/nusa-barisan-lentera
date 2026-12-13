@@ -6,7 +6,7 @@
 
 NUSA.aiChooseAction = function (state, unit) {
   const reach = NUSA.reachableTiles(state, unit);
-  const foes = state.units.filter(u => u.hp > 0 && u.side !== unit.side);
+  const foes = state.units.filter(u => u.hp > 0 && !u.escaped && u.side !== unit.side);
   const cls = NUSA.CLASSES[unit.cls];
   let best = null;
 
@@ -28,11 +28,19 @@ NUSA.aiChooseAction = function (state, unit) {
       if (cls.ability.kind === 'slam') opts.atkBonus = 5;
       if (cls.ability.kind === 'ambush' &&
           NUSA.terrainAt(state, t.x, t.y).cover >= 20) opts.atkBonus = 4;
+      if (cls.ability.kind === 'drain') opts.drain = true;
+      if (cls.ability.kind === 'cinder') opts.splash = 4;
+      if (cls.ability.kind === 'snuff' &&
+          (target.cls === 'lantern' || target.cls === 'healer')) opts.atkBonus = 4;
       const fc = NUSA.forecast(state, ghost, target, opts);
       let score = fc.dmg * (fc.hit / 100) * 3 + scoreTile(t);
       if (fc.lethal) score += 40;                       // finish kills
       score += (1 - target.hp / target.maxHp) * 9;      // focus the wounded
       if (target.cls === 'healer' || target.cls === 'mage') score += 6;
+      if (target.cls === 'lantern') score += 22;   // snuff the light
+      if (opts.splash) score += foes.filter(f => f !== target &&
+        Math.abs(f.x - target.x) + Math.abs(f.y - target.y) === 1).length * 5;
+      if (opts.drain && unit.hp < unit.maxHp) score += 5;
       if (fc.counter) score -= fc.counter.dmg * (fc.counter.hit / 100) * 1.7;
       if (fc.counter && fc.counter.lethal) score -= 26; // do not suicide
       if (!best || score > best.score)

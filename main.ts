@@ -1,21 +1,27 @@
-// NUSA — Barisan Lentera (Node 22, standard library only).
-// A turn-based tactics campaign: six lantern guards — knight, spear warden,
-// dawn archer, ember sage, tide healer, kuda scout — rout the Shadow Host
-// across three maps that end (rice terraces, teak ambush, the fortress of
-// the last light). Grid movement with terrain costs and zone-of-control,
-// weapon ranges extended by hills, cover that turns blows, a battle
-// forecast (with HP before/after and blast previews) before every strike,
-// a toggleable enemy danger-zone overlay, counter-attacks, class abilities (shield
-// wall, brace, volley, fireball, mend, dash), an AI that focuses wounded
-// guards and hides in cover, synthesised sound, keyboard + mouse.
+// NUSA — Barisan Lentera: 8 classes, 16 abilities, 6 campaign missions,
+// terrain & forecasts, Skirmish/Daily/Endless (Node 22, stdlib only).
+// Eight lantern guards — Lantern Knight, Spear Warden, Dawn Archer, Ember
+// Sage, Tide Healer, Kuda Scout, Wayang Blade, Barong Guardian — each with
+// two abilities (16 total), face 7 enemy kinds plus the boss Umbra across
+// 6 campaign missions that end: rout at dusk, teak ambush in fog, defend
+// the Great Lantern in rain, seize the fort gate, escape to the boats, and
+// the Fortress of the Last Light. Skirmish (seeded), Daily (date seed) and
+// Endless (rising waves) modes share the engine. Grid movement with terrain
+// costs and zone-of-control, weapon ranges extended by hills, cover that
+// turns blows, a battle forecast (HP before/after, blast previews) before
+// every strike, a toggleable enemy danger-zone overlay, counter-attacks,
+// status effects (slow, frighten), timed reinforcements, XP and level-ups
+// carried between missions, S/A/B mission rank, weather (dusk/night/rain/
+// fog), an AI that focuses wounded guards, healers and the great lantern,
+// synthesised sound, keyboard + mouse.
 // The game lives in game/ as plain static files split by job
 // (data, board rules, AI, rendering, UI, flow); this program hands it in:
 // it copies game/ and screenshots/ to /output and writes /output/dossier.json
 // with the vendored make.fun library.
-const ENTRY_TITLE = 'NUSA — Barisan Lentera';
+const ENTRY_TITLE = 'NUSA — Barisan Lentera: 8 classes, 16 abilities, 6 campaign missions, terrain & forecasts, Skirmish/Daily/Endless';
 const ENTRY_GENRE = 'turn-based tactics';
-const ENTRY_CHAPTERS = 3;
-console.log(`${ENTRY_TITLE} (${ENTRY_GENRE}, ${ENTRY_CHAPTERS} chapters): handing in game/ + screenshots/`);
+const ENTRY_CHAPTERS = 6;
+console.log(`${ENTRY_TITLE} (${ENTRY_GENRE}, ${ENTRY_CHAPTERS} missions): handing in game/ + screenshots/`);
 //
 // Serve it locally with `node serve.ts`, then open http://localhost:8080.
 // Outside the grader's container, MAKEFUN_OUTPUT_DIR stands in for /output:
