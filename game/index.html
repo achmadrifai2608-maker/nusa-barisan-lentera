@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NUSA — Barisan Lentera · Turn-Based Tactics</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    font-family: "Avenir Next", "Segoe UI", system-ui, sans-serif;
+    background: radial-gradient(1200px 700px at 50% -10%, #2b3a55 0%, #141c2c 55%, #0b101c 100%);
+    color: #f3ead8; overflow: hidden; user-select: none;
+  }
+  #app { display: flex; flex-direction: column; height: 100vh; }
+  header {
+    display: flex; align-items: center; gap: 18px; padding: 8px 16px;
+    background: linear-gradient(180deg, rgba(24,32,50,.96), rgba(16,22,36,.92));
+    border-bottom: 1px solid #c9a45c55; box-shadow: 0 2px 14px #0008; z-index: 5;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .lantern {
+    width: 30px; height: 38px; border-radius: 8px 8px 10px 10px; position: relative;
+    background: radial-gradient(circle at 50% 55%, #ffe9a8 0%, #ffb84d 45%, #b85c1e 100%);
+    box-shadow: 0 0 18px #ffb84d99, inset 0 0 6px #fff8;
+    border: 2px solid #6b4423;
+  }
+  .lantern::before { content: ""; position: absolute; left: 50%; top: -8px; width: 14px; height: 6px;
+    transform: translateX(-50%); background: #6b4423; border-radius: 3px; }
+  h1 { font-size: 19px; letter-spacing: .14em; font-weight: 800; }
+  h1 .sub { display: block; font-size: 10px; letter-spacing: .34em; color: #c9a45c; font-weight: 600; }
+  #chapterInfo { font-size: 13px; color: #d8cdb2; }
+  #chapterInfo b { color: #ffd98a; }
+  .spacer { flex: 1; }
+  .pill {
+    padding: 5px 12px; border: 1px solid #c9a45c66; border-radius: 999px;
+    background: #1c2740cc; font-size: 12.5px; letter-spacing: .04em; white-space: nowrap;
+  }
+  .pill b { color: #ffd98a; }
+  #phasePill.player { border-color: #7fd08a; color: #c9f2cf; }
+  #phasePill.enemy { border-color: #e06c5a; color: #ffd2c8; }
+  button {
+    font: inherit; cursor: pointer; border-radius: 8px; border: 1px solid #c9a45c88;
+    background: linear-gradient(180deg, #3a4a6e, #27334f); color: #f3ead8;
+    padding: 7px 14px; font-size: 13px; font-weight: 700; letter-spacing: .03em;
+    box-shadow: 0 2px 6px #0007, inset 0 1px 0 #fff3;
+  }
+  button:hover:not(:disabled) { filter: brightness(1.18); }
+  button:disabled { opacity: .45; cursor: default; }
+  button.primary { background: linear-gradient(180deg, #d99a3d, #a96a1f); color: #fff8ea; border-color: #ffd98a; }
+  #stage { flex: 1; display: flex; min-height: 0; }
+  #boardWrap { flex: 1; position: relative; display: flex; align-items: center; justify-content: center; padding: 10px; }
+  canvas#board {
+    border-radius: 10px; box-shadow: 0 18px 50px #000c, 0 0 0 1px #c9a45c44, 0 0 60px #ffb84d14;
+    cursor: pointer; max-width: 100%; max-height: 100%;
+  }
+  aside {
+    width: 292px; display: flex; flex-direction: column; gap: 8px; padding: 8px 12px 10px 2px;
+    min-height: 0;
+  }
+  .panel {
+    background: linear-gradient(180deg, rgba(30,40,62,.94), rgba(20,28,45,.94));
+    border: 1px solid #c9a45c44; border-radius: 12px; padding: 8px 11px;
+    box-shadow: 0 6px 18px #0007, inset 0 1px 0 #fff1;
+  }
+  .panel h2 { font-size: 10.5px; letter-spacing: .3em; color: #c9a45c; margin-bottom: 8px; font-weight: 800; }
+  #turnOrder { display: flex; gap: 5px; flex-wrap: wrap; }
+  .chip {
+    width: 34px; text-align: center; padding: 3px 0 2px; border-radius: 8px; font-size: 15px;
+    background: #141d31; border: 1px solid #ffffff22; position: relative;
+  }
+  .chip small { display: block; font-size: 8px; letter-spacing: .05em; color: #b9c2d8; }
+  .chip.ally { border-color: #7fd08a88; } .chip.foe { border-color: #e06c5a88; }
+  .chip.done { opacity: .38; filter: grayscale(.7); }
+  .chip.active { box-shadow: 0 0 0 2px #ffd98a, 0 0 12px #ffb84d88; }
+  #unitCard .name { font-size: 17px; font-weight: 800; }
+  #unitCard .cls { font-size: 11px; letter-spacing: .22em; color: #c9a45c; font-weight: 700; }
+  .bar { height: 9px; border-radius: 5px; background: #0d1424; border: 1px solid #ffffff2a; overflow: hidden; margin: 6px 0 3px; }
+  .bar i { display: block; height: 100%; background: linear-gradient(90deg, #58b368, #a5dd8a); transition: width .35s; }
+  .bar.mp i { background: linear-gradient(90deg, #4d7fd6, #8fc3ff); }
+  .statgrid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; margin-top: 8px; }
+  .stat { background: #141d31; border-radius: 7px; padding: 4px 0; text-align: center; }
+  .stat b { display: block; font-size: 14px; color: #ffe9b8; }
+  .stat span { font-size: 8.5px; letter-spacing: .14em; color: #9fb0cc; }
+  #abilityText { font-size: 12px; color: #d8cdb2; margin-top: 8px; line-height: 1.45; }
+  #abilityText b { color: #ffd98a; }
+  #actions { display: flex; flex-wrap: wrap; gap: 6px; }
+  #actions button { flex: 1 1 30%; padding: 8px 4px; font-size: 12.5px; }
+  #forecast { font-size: 12.5px; line-height: 1.55; color: #e8dfc8; min-height: 54px; }
+  #forecast .big { font-size: 16px; font-weight: 800; color: #ffd98a; }
+  #forecast .bad { color: #ff9d8a; font-weight: 700; }
+  #forecast .good { color: #9fe6a8; font-weight: 700; }
+  #log { flex: 1; overflow-y: auto; font-size: 12px; line-height: 1.5; color: #c6cede; min-height: 60px; }
+  #log div { padding: 2px 0; border-bottom: 1px dashed #ffffff14; }
+  #log .hit { color: #ffd98a; } #log .miss { color: #8fa0bd; } #log .kill { color: #ff9d8a; font-weight: 700; }
+  footer {
+    padding: 6px 16px; font-size: 11.5px; color: #93a3c0; display: flex; gap: 16px; flex-wrap: wrap;
+    background: rgba(13,19,32,.9); border-top: 1px solid #c9a45c33;
+  }
+  footer b { color: #d8cdb2; }
+  .overlay {
+    position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    background: radial-gradient(700px 420px at 50% 42%, rgba(20,28,46,.55), rgba(8,12,20,.88));
+    z-index: 8; border-radius: 10px;
+  }
+  .card {
+    max-width: 620px; width: 92%; text-align: center; padding: 30px 36px 26px; border-radius: 18px;
+    background: linear-gradient(180deg, rgba(34,45,70,.97), rgba(19,27,44,.97));
+    border: 1px solid #c9a45c88; box-shadow: 0 24px 70px #000d, inset 0 1px 0 #fff2;
+  }
+  .card .kicker { font-size: 11px; letter-spacing: .42em; color: #c9a45c; font-weight: 800; }
+  .card h2 { font-size: 38px; letter-spacing: .06em; margin: 8px 0 4px; text-shadow: 0 3px 18px #ffb84d55; }
+  .card p { color: #d8cdb2; font-size: 14.5px; line-height: 1.6; margin: 8px 0 16px; }
+  .card .row { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+  .card button { padding: 11px 22px; font-size: 15px; }
+  .roster { display: flex; justify-content: center; gap: 8px; margin: 14px 0 4px; flex-wrap: wrap; }
+  .roster .r { background: #141d31; border: 1px solid #c9a45c44; border-radius: 10px; padding: 7px 10px; font-size: 11px; }
+  .roster .r b { display: block; font-size: 13px; color: #ffe9b8; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <div class="brand">
+      <div class="lantern"></div>
+      <h1>NUSA<span class="sub">BARISAN LENTERA</span></h1>
+    </div>
+    <div id="chapterInfo">Chapter <b>1</b> · <b>Sawah at Dusk</b></div>
+    <div class="spacer"></div>
+    <div class="pill" id="roundPill">Round <b>1</b></div>
+    <div class="pill" id="armyPill">Lantern Guard <b>6</b> · Shadow Host <b>7</b></div>
+    <div class="pill player" id="phasePill">YOUR TURN</div>
+    <button id="soundBtn" title="Toggle sound (M)">🔊</button>
+    <button id="restartBtn" title="Restart chapter (R)">↺ Restart</button>
+    <button id="endTurnBtn" class="primary" title="End turn (Space)">End Turn ▸</button>
+  </header>
+  <div id="stage">
+    <div id="boardWrap">
+      <canvas id="board" width="1008" height="756"></canvas>
+      <div class="overlay" id="overlay"></div>
+    </div>
+    <aside>
+      <section class="panel"><h2>TURN ORDER</h2><div id="turnOrder"></div></section>
+      <section class="panel" id="unitCard"><h2>SELECTED UNIT</h2><div id="unitBody">Click a lantern guard to command them.</div></section>
+      <section class="panel"><h2>ORDERS</h2><div id="actions"></div></section>
+      <section class="panel"><h2>BATTLE FORECAST</h2><div id="forecast">Hover a target in range to preview damage, hit chance and the counter-attack before you commit.</div></section>
+      <section class="panel" style="flex:1; display:flex; flex-direction:column;"><h2>WAR JOURNAL</h2><div id="log"></div></section>
+    </aside>
+  </div>
+  <footer>
+    <span><b>Click</b> select · move · attack</span>
+    <span><b>Tab</b> next unit</span>
+    <span><b>Space</b> end turn</span>
+    <span><b>Esc</b> cancel</span>
+    <span><b>Arrows + Enter</b> keyboard cursor</span>
+    <span>Forest = cover · Hill = +range · Village = heal · River blocks</span>
+  </footer>
+</div>
+<script src="src/data.js"></script>
+<script src="src/board.js"></script>
+<script src="src/audio.js"></script>
+<script src="src/ai.js"></script>
+<script src="src/render.js"></script>
+<script src="src/ui.js"></script>
+<script src="src/main.js"></script>
+</body>
+</html>
